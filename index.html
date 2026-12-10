@@ -1,0 +1,570 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>大衛家庭理財管理平台｜McKinsey 財務決策與消費洞察</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+</head>
+<body>
+  <!-- ==================== LOGIN GATE ==================== -->
+  <div id="login-gate" class="login-gate">
+    <div class="login-card">
+      <div class="login-badge">MCKINSEY FRAMEWORK × ANDROMONEY × SUPABASE</div>
+      <h1 class="login-title">大衛家庭理財管理平台</h1>
+      <p class="login-subtitle">
+        個人與家庭團隊專屬財務決策系統。依據麥肯錫金字塔原理與 MECE 架構，整合每日、每週、每月、每年花費、類別帕雷托分析、帳戶結構與全帳本關鍵字檢索。
+      </p>
+
+      <div class="login-features">
+        <div class="lf-item"><span>01</span> 時間維度：日 / 週 / 月 / 年花費追蹤</div>
+        <div class="lf-item"><span>02</span> 類別與帳戶：MECE 結構與 80/20 帕雷托分析</div>
+        <div class="lf-item"><span>03</span> 全文關鍵字搜尋：涵蓋商家、發票品項與備註</div>
+        <div class="lf-item"><span>04</span> 家庭白名單控管：Google 帳號驗證 × RLS 加密</div>
+      </div>
+
+      <div id="google-signin-container" class="google-box"></div>
+      <button id="google-fallback-btn" class="btn-primary" hidden>使用 Google 帳號登入</button>
+      <div id="login-error" class="login-error" hidden></div>
+      <div id="login-loading" class="login-loading" hidden>正在驗證家庭成員身分與載入財務資料…</div>
+
+      <div class="login-footer">
+        資料安全受 Supabase RLS 與白名單保護，未授權帳號無法讀取任何財務紀錄。
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MAIN APP ==================== -->
+  <div id="app-shell" class="app-shell" hidden>
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand-mark">M</div>
+        <div>
+          <div class="brand-title">大衛家庭理財管理平台</div>
+          <div class="brand-sub" id="data-freshness">AndroMoney 雲端資料庫 · 載入中…</div>
+        </div>
+      </div>
+
+      <div class="topbar-search">
+        <input id="global-search-input" type="search" placeholder="輸入關鍵字搜尋全帳本（如：好市多、星巴克、高鐵、國外旅遊、拿鐵）…" />
+        <button id="global-search-btn" class="btn-accent">搜尋</button>
+      </div>
+
+      <div class="topbar-right">
+        <a href="https://web.andromoney.com/?locale=zh" target="_blank" rel="noopener" class="btn-ghost" title="開啟 AndroMoney 網頁版">AndroMoney ↗</a>
+        <div class="user-pill">
+          <span id="user-label">—</span>
+          <span id="user-role-badge" class="role-badge">成員</span>
+        </div>
+        <button id="logout-btn" class="btn-ghost">登出</button>
+      </div>
+    </header>
+
+    <!-- Primary Navigation -->
+    <nav class="main-nav">
+      <button class="nav-tab active" data-tab="executive">① 麥肯錫決策總覽</button>
+      <button class="nav-tab" data-tab="time">② 時間維度（日/週/月/年）</button>
+      <button class="nav-tab" data-tab="category">③ 不同類別花費</button>
+      <button class="nav-tab" data-tab="account">④ 不同帳戶花費</button>
+      <button class="nav-tab" data-tab="search">⑤ 關鍵字搜尋與明細</button>
+      <button class="nav-tab admin-only" data-tab="admin" id="nav-admin" hidden>⚙ 管理者中心</button>
+    </nav>
+
+    <!-- Global Filter Strip (Visible on analytics tabs) -->
+    <section id="filter-strip" class="filter-strip">
+      <div class="quick-periods" id="quick-periods">
+        <button class="pill-btn" data-range="all">全部期間</button>
+        <button class="pill-btn active" data-range="2026">2026 今年</button>
+        <button class="pill-btn" data-range="2025">2025 去年</button>
+        <button class="pill-btn" data-range="12m">近 12 個月</button>
+        <button class="pill-btn" data-range="90d">近 90 天</button>
+        <button class="pill-btn" data-range="30d">近 30 天</button>
+      </div>
+
+      <div class="filter-controls">
+        <label class="ctrl">
+          <span>起日</span>
+          <input type="date" id="f-start" />
+        </label>
+        <label class="ctrl">
+          <span>迄日</span>
+          <input type="date" id="f-end" />
+        </label>
+        <label class="ctrl">
+          <span>專案</span>
+          <select id="f-project"><option value="">全部專案</option></select>
+        </label>
+        <label class="ctrl">
+          <span>分類</span>
+          <select id="f-category"><option value="">全部分類</option></select>
+        </label>
+        <label class="ctrl">
+          <span>帳戶</span>
+          <select id="f-account"><option value="">全部帳戶</option></select>
+        </label>
+        <button id="f-apply" class="btn-primary-sm">套用</button>
+        <button id="f-reset" class="btn-ghost-sm">重設</button>
+      </div>
+    </section>
+
+    <div id="loading-bar" class="loading-bar" hidden></div>
+
+    <!-- Main Content Views -->
+    <main class="main-content">
+      <!-- ================= TAB 1: EXECUTIVE SUMMARY ================= -->
+      <section id="tab-executive" class="tab-panel active">
+        <!-- McKinsey Action Title Banner -->
+        <div class="action-banner">
+          <div class="action-eyebrow">EXECUTIVE ACTION TITLE · 麥肯錫金字塔核心結論</div>
+          <h2 id="exec-action-title" class="action-headline">正在分析財務結構…</h2>
+          <p id="exec-action-sub" class="action-sub"></p>
+        </div>
+
+        <!-- 4 KPI Cards -->
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-label">期間總支出 (TWD)</div>
+            <div class="kpi-value" id="kpi-expense">—</div>
+            <div class="kpi-meta" id="kpi-expense-meta">—</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">期間總收入 (TWD)</div>
+            <div class="kpi-value positive" id="kpi-income">—</div>
+            <div class="kpi-meta" id="kpi-income-meta">—</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">淨現金流 / 儲蓄率</div>
+            <div class="kpi-value" id="kpi-net">—</div>
+            <div class="kpi-meta" id="kpi-net-meta">—</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">日均 / 月均花費</div>
+            <div class="kpi-value" id="kpi-burn">—</div>
+            <div class="kpi-meta" id="kpi-burn-meta">—</div>
+          </div>
+        </div>
+
+        <!-- McKinsey SCQA Grid -->
+        <div class="section-header">
+          <h3>麥肯錫 SCQA 知識萃取與財務診斷</h3>
+          <span class="section-tag">Situation · Complication · Question · Answer</span>
+        </div>
+        <div class="scqa-grid" id="scqa-grid"></div>
+
+        <!-- Two-Column Executive Visuals -->
+        <div class="two-col">
+          <div class="card">
+            <div class="card-head">
+              <h4>年度收支結構總覽 (Yearly Cashflow)</h4>
+              <span class="card-note">單位：NT$</span>
+            </div>
+            <div class="chart-wrap"><canvas id="chart-exec-yearly"></canvas></div>
+          </div>
+          <div class="card">
+            <div class="card-head">
+              <h4>Top 8 支出類別佔比 (MECE Breakdown)</h4>
+              <span class="card-note">點選類別可鑽取明細</span>
+            </div>
+            <div class="chart-wrap"><canvas id="chart-exec-cat"></canvas></div>
+          </div>
+        </div>
+
+        <!-- Two-Column Bottom: Top Expenses + Family Notes -->
+        <div class="two-col">
+          <div class="card">
+            <div class="card-head">
+              <h4>期間大額支出驅動因子 (Top 10 Key Drivers)</h4>
+              <span class="card-note">依折合台幣排序</span>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>日期</th>
+                    <th>分類 / 子分類</th>
+                    <th>帳戶</th>
+                    <th>備註 / 商家</th>
+                    <th class="num">金額 (TWD)</th>
+                  </tr>
+                </thead>
+                <tbody id="exec-top-expenses"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h4>家庭財務共識與行動備忘錄 (Supabase 同步)</h4>
+              <span class="card-note">全體家庭成員共享</span>
+            </div>
+            <form id="note-form" class="note-form">
+              <div class="note-form-row">
+                <input id="note-title" type="text" placeholder="決策標題（例如：Q4 餐飲預算控管目標）" required />
+                <select id="note-tag">
+                  <option value="財務決策">財務決策</option>
+                  <option value="預算提醒">預算提醒</option>
+                  <option value="異常追蹤">異常追蹤</option>
+                  <option value="家庭共識">家庭共識</option>
+                </select>
+              </div>
+              <textarea id="note-content" rows="2" placeholder="補充說明、行動方案或負責人…"></textarea>
+              <button type="submit" class="btn-primary-sm">新增家庭備忘</button>
+            </form>
+            <div id="notes-list" class="notes-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= TAB 2: TIME DIMENSIONS ================= -->
+      <section id="tab-time" class="tab-panel">
+        <div class="action-banner compact">
+          <div class="action-eyebrow">TIME HORIZON ANALYSIS · 四維時間粒度追蹤</div>
+          <h2 id="time-action-title" class="action-headline">每日、每週、每月、每年花費節奏分析</h2>
+          <p id="time-action-sub" class="action-sub">比較短中長期支出波動，識別高消費日與季節性高峰。</p>
+        </div>
+
+        <!-- Time KPI Strip -->
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-label">日均花費 (含無消費日)</div>
+            <div class="kpi-value" id="t-kpi-daily">—</div>
+            <div class="kpi-meta" id="t-kpi-daily-sub">—</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">週均花費 (近 26 週)</div>
+            <div class="kpi-value" id="t-kpi-weekly">—</div>
+            <div class="kpi-meta" id="t-kpi-weekly-sub">—</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">月均花費</div>
+            <div class="kpi-value" id="t-kpi-monthly">—</div>
+            <div class="kpi-meta" id="t-kpi-monthly-sub">—</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">最高消費星期</div>
+            <div class="kpi-value" id="t-kpi-peak-dow">—</div>
+            <div class="kpi-meta" id="t-kpi-peak-dow-sub">—</div>
+          </div>
+        </div>
+
+        <!-- 4-Card Time Horizon Charts -->
+        <div class="two-col">
+          <div class="card">
+            <div class="card-head">
+              <h4>1. 每日花費趨勢 (Daily Spend · 最近 45 個消費日)</h4>
+              <span class="card-note">單位：NT$</span>
+            </div>
+            <div class="chart-wrap"><canvas id="chart-daily"></canvas></div>
+          </div>
+          <div class="card">
+            <div class="card-head">
+              <h4>2. 每週花費趨勢 (Weekly Spend · 最近 26 週)</h4>
+              <span class="card-note">ISO 週次</span>
+            </div>
+            <div class="chart-wrap"><canvas id="chart-weekly"></canvas></div>
+          </div>
+        </div>
+
+        <div class="two-col">
+          <div class="card">
+            <div class="card-head">
+              <h4>3. 每月花費與收入對比 (Monthly · 最近 36 個月)</h4>
+              <span class="card-note">支出 vs 收入</span>
+            </div>
+            <div class="chart-wrap"><canvas id="chart-monthly"></canvas></div>
+          </div>
+          <div class="card">
+            <div class="card-head">
+              <h4>4. 每年花費與星期消費節奏 (Yearly & Weekday)</h4>
+              <div class="mini-switch">
+                <button class="mini-btn active" data-subchart="yearly">年度對比</button>
+                <button class="mini-btn" data-subchart="weekday">星期一～日</button>
+              </div>
+            </div>
+            <div class="chart-wrap"><canvas id="chart-yearly-or-dow"></canvas></div>
+          </div>
+        </div>
+
+        <!-- Monthly & Yearly Detail Table -->
+        <div class="card">
+          <div class="card-head">
+            <h4>年度財務總表 (Yearly Summary Table)</h4>
+            <span class="card-note">點擊年份可直接檢視該年所有明細</span>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>年度</th>
+                  <th class="num">總支出 (TWD)</th>
+                  <th class="num">總收入 (TWD)</th>
+                  <th class="num">淨現金流 (TWD)</th>
+                  <th class="num">月均支出</th>
+                  <th class="num">支出筆數</th>
+                  <th class="num">操作</th>
+                </tr>
+              </thead>
+              <tbody id="yearly-table-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= TAB 3: CATEGORY ANALYSIS ================= -->
+      <section id="tab-category" class="tab-panel">
+        <div class="action-banner compact">
+          <div class="action-eyebrow">MECE CATEGORY STRUCTURE · 80/20 帕雷托分析</div>
+          <h2 id="cat-action-title" class="action-headline">不同類別花費結構與帕雷托集中度</h2>
+          <p id="cat-action-sub" class="action-sub">識別佔總支出 80% 的核心類別，聚焦最具槓桿效益的預算優化項目。</p>
+        </div>
+
+        <div class="two-col">
+          <div class="card">
+            <div class="card-head">
+              <h4>類別帕雷托圖 (Spend & Cumulative %)</h4>
+              <span class="card-note">藍柱：金額｜金線：累積佔比</span>
+            </div>
+            <div class="chart-wrap tall"><canvas id="chart-cat-pareto"></canvas></div>
+          </div>
+          <div class="card">
+            <div class="card-head">
+              <h4>專案歸屬分佈 (個人 / 大衛工作 / 呼宅生活)</h4>
+              <span class="card-note">家庭與工作支出邊界</span>
+            </div>
+            <div class="chart-wrap tall"><canvas id="chart-project-split"></canvas></div>
+          </div>
+        </div>
+
+        <div class="two-col">
+          <div class="card">
+            <div class="card-head">
+              <h4>全部類別支出明細表 (MECE Category Table)</h4>
+              <span class="card-note">點擊「明細」進入關鍵字帳本</span>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>類別</th>
+                    <th class="num">總支出 (TWD)</th>
+                    <th class="num">佔比</th>
+                    <th class="num">累積</th>
+                    <th class="num">筆數</th>
+                    <th class="num">單筆均額</th>
+                    <th class="num">鑽取</th>
+                  </tr>
+                </thead>
+                <tbody id="cat-table-body"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h4>Top 20 子分類支出排行 (Subcategory Drivers)</h4>
+              <span class="card-note">細顆粒度成本熱點</span>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>大類</th>
+                    <th>子分類</th>
+                    <th class="num">總支出 (TWD)</th>
+                    <th class="num">筆數</th>
+                  </tr>
+                </thead>
+                <tbody id="subcat-table-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= TAB 4: ACCOUNT ANALYSIS ================= -->
+      <section id="tab-account" class="tab-panel">
+        <div class="action-banner compact">
+          <div class="action-eyebrow">ACCOUNT & PAYMENT CHANNEL · 帳戶資金流向</div>
+          <h2 id="acct-action-title" class="action-headline">不同帳戶花費與支付工具集中度分析</h2>
+          <p id="acct-action-sub" class="action-sub">掌握銀行帳戶、信用卡、現金與行動支付的支出分佈與單筆特徵。</p>
+        </div>
+
+        <div class="two-col">
+          <div class="card">
+            <div class="card-head">
+              <h4>Top 12 支出帳戶排行 (Horizontal Bar)</h4>
+              <span class="card-note">單位：NT$</span>
+            </div>
+            <div class="chart-wrap tall"><canvas id="chart-acct-bar"></canvas></div>
+          </div>
+          <div class="card">
+            <div class="card-head">
+              <h4>前 8 大帳戶佔比結構 (Account Share)</h4>
+              <span class="card-note">集中度監控</span>
+            </div>
+            <div class="chart-wrap tall"><canvas id="chart-acct-donut"></canvas></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h4>全部帳戶花費明細表 (All Accounts Breakdown)</h4>
+            <span class="card-note">點擊「明細」檢視該帳戶所有收支紀錄</span>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>帳戶名稱</th>
+                  <th class="num">總支出 (TWD)</th>
+                  <th class="num">佔比</th>
+                  <th class="num">交易筆數</th>
+                  <th class="num">平均單筆 (TWD)</th>
+                  <th class="num">鑽取</th>
+                </tr>
+              </thead>
+              <tbody id="acct-table-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= TAB 5: KEYWORD SEARCH & LEDGER ================= -->
+      <section id="tab-search" class="tab-panel">
+        <div class="card search-card">
+          <div class="search-hero-row">
+            <input id="s-query" type="search" placeholder="輸入一或多個關鍵字（空白分隔代表 AND 交集，例如：統一超商 拿鐵、國泰 旅遊、好市多）…" />
+            <button id="s-run-btn" class="btn-primary">立即搜尋</button>
+            <button id="s-export-btn" class="btn-ghost">匯出 CSV</button>
+          </div>
+
+          <div class="hot-keywords" id="hot-keywords">
+            <span class="hk-label">常用關鍵字：</span>
+            <button class="hk-chip" data-q="統一超商">統一超商</button>
+            <button class="hk-chip" data-q="星巴克">星巴克</button>
+            <button class="hk-chip" data-q="好市多">好市多</button>
+            <button class="hk-chip" data-q="國外旅遊">國外旅遊</button>
+            <button class="hk-chip" data-q="電子發票">電子發票</button>
+            <button class="hk-chip" data-q="交際費">交際費</button>
+            <button class="hk-chip" data-q="房貸">房貸</button>
+            <button class="hk-chip" data-q="呼宅生活">呼宅生活</button>
+            <button class="hk-chip" data-q="高鐵">高鐵</button>
+          </div>
+
+          <div class="search-filters">
+            <select id="s-type">
+              <option value="ALL">全部類型</option>
+              <option value="EXPENSE">僅支出</option>
+              <option value="INCOME">僅收入</option>
+              <option value="TRANSFER">僅轉帳</option>
+            </select>
+            <input type="date" id="s-start" title="起始日期" />
+            <input type="date" id="s-end" title="結束日期" />
+            <select id="s-category"><option value="">全部分類</option></select>
+            <select id="s-account"><option value="">全部帳戶</option></select>
+            <select id="s-project"><option value="">全部專案</option></select>
+            <button id="s-clear-btn" class="btn-ghost-sm">清除條件</button>
+          </div>
+
+          <div class="search-summary" id="s-summary">
+            輸入關鍵字或篩選條件以檢索全部財務紀錄。
+          </div>
+
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>日期</th>
+                  <th>類型</th>
+                  <th>分類 / 子分類</th>
+                  <th>付款 / 收款帳戶</th>
+                  <th>專案</th>
+                  <th>商家 / 備註明細</th>
+                  <th class="num">原幣別金額</th>
+                  <th class="num">折合 TWD</th>
+                </tr>
+              </thead>
+              <tbody id="s-tbody"></tbody>
+            </table>
+          </div>
+
+          <div class="pagination">
+            <button id="s-prev" class="btn-ghost-sm" disabled>← 上一頁</button>
+            <span id="s-page-info">—</span>
+            <button id="s-next" class="btn-ghost-sm" disabled>下一頁 →</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= TAB 6: ADMIN CONSOLE ================= -->
+      <section id="tab-admin" class="tab-panel">
+        <div class="two-col">
+          <!-- AndroMoney CSV Sync -->
+          <div class="card">
+            <div class="card-head">
+              <h4>AndroMoney 資料庫同步中心</h4>
+              <a href="https://web.andromoney.com/?locale=zh" target="_blank" rel="noopener" class="btn-ghost-sm">開啟 AndroMoney Web ↗</a>
+            </div>
+            <p class="admin-desc">
+              請先以 Google 帳號登入 AndroMoney 網頁版匯出最新 <strong>CSV 檔</strong>（支援 Big5 / CP950 與 UTF-8 編碼自動辨識），於下方上傳即可增量同步至 Supabase 資料庫（自動依 Id 去重更新，不重複寫入）。
+            </p>
+            <div class="sync-status-box" id="admin-sync-info">最近同步紀錄：載入中…</div>
+
+            <div class="dropzone" id="csv-dropzone">
+              <input type="file" id="csv-file-input" accept=".csv,text/csv,text/plain,*" hidden />
+              <div class="dz-icon">⬆</div>
+              <div class="dz-title">點擊選擇或拖曳 AndroMoney CSV 檔案至此</div>
+              <div class="dz-sub">支援原始無副檔名之 <code>AndroMoney CSV</code> 或 <code>.csv</code></div>
+            </div>
+            <div id="csv-progress" class="csv-progress" hidden></div>
+          </div>
+
+          <!-- Family Members Whitelist -->
+          <div class="card">
+            <div class="card-head">
+              <h4>家庭團隊成員權限管理 (Google 白名單)</h4>
+              <span class="card-note">僅名單內 Google 帳號可登入</span>
+            </div>
+            <form id="member-form" class="member-form">
+              <input id="m-email" type="email" placeholder="家庭成員 Gmail（例：family@gmail.com）" required />
+              <input id="m-label" type="text" placeholder="顯示稱呼（例：太太 / 家人）" required />
+              <select id="m-role">
+                <option value="member">家庭成員 (唯讀+備忘)</option>
+                <option value="admin">管理者 (完整權限)</option>
+              </select>
+              <button type="submit" class="btn-primary-sm">新增 / 更新成員</button>
+            </form>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Google Email</th>
+                    <th>稱呼</th>
+                    <th>角色</th>
+                    <th>狀態</th>
+                    <th>最近登入</th>
+                    <th class="num">操作</th>
+                  </tr>
+                </thead>
+                <tbody id="admin-members-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
