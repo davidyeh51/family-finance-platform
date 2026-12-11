@@ -25,7 +25,7 @@ const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
   auth: {
     persistSession: true,
     autoRefreshToken: true,
-    detectSessionInUrl: false,
+    detectSessionInUrl: true,
     storageKey: "family-finance-platform-auth"
   }
 });
@@ -1118,6 +1118,16 @@ function bindEvents() {
     e.preventDefault();
     dz.classList.remove("dragover");
     handleCsvUpload(e.dataTransfer.files[0]);
+  });
+
+  // Fallback Google OAuth button (if GIS script blocked)
+  $("google-fallback-btn").addEventListener("click", async () => {
+    showLoginError("");
+    const { error } = await sb.auth.signInWithOAuth({
+      provider: "google",
+      options: { redirectTo: window.location.origin + window.location.pathname }
+    });
+    if (error) showLoginError("Google 登入啟動失敗：" + error.message);
   });
 
   // Logout
