@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=2" />
+  <link rel="stylesheet" href="style.css?v=3" />
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
   <script src="https://accounts.google.com/gsi/client" async defer></script>
@@ -74,6 +74,7 @@
       <button class="nav-tab" data-tab="category">③ 不同類別花費</button>
       <button class="nav-tab" data-tab="account">④ 不同帳戶花費</button>
       <button class="nav-tab" data-tab="search">⑤ 關鍵字搜尋與明細</button>
+      <button class="nav-tab" data-tab="sheet">⑥ Google Sheet 原始資料</button>
       <button class="nav-tab admin-only" data-tab="admin" id="nav-admin" hidden>⚙ 管理者中心</button>
     </nav>
 
@@ -506,7 +507,121 @@
         </div>
       </section>
 
-      <!-- ================= TAB 6: ADMIN CONSOLE ================= -->
+      <!-- ================= TAB 6: GOOGLE SHEET RAW DATA & TWO-WAY SYNC ================= -->
+      <section id="tab-sheet" class="tab-panel">
+        <div class="action-banner compact">
+          <div class="action-eyebrow">RAW DATA WORKBENCH · 資料夾輸出 → GOOGLE SHEET 整理 → 回傳網頁資料庫</div>
+          <h2 class="action-headline">Google Sheet 完整原始資料檢視與雙向同步中心</h2>
+          <p class="action-sub">
+            直接於網頁中檢視並整理 AndroMoney 輸出至雲端資料夾的完整 Google Sheet 原始資料，整理完成後可一鍵回傳更新至 Supabase 網頁 App 資料庫。
+          </p>
+        </div>
+
+        <!-- 3-Step Pipeline Strip -->
+        <div class="pipeline-grid">
+          <div class="pipe-card">
+            <div class="pipe-step">STEP 1 · App 輸出資料夾</div>
+            <div class="pipe-title" id="pipe-folder-title">A4.2.1.2 預算控制</div>
+            <p class="pipe-desc">AndroMoney App 匯出至 Google Drive 資料夾後，可開啟資料夾確認或從本機資料夾直接選取最新 CSV。</p>
+            <div class="pipe-actions">
+              <a id="btn-open-drive-folder" href="#" target="_blank" rel="noopener" class="btn-ghost-sm">開啟雲端資料夾 ↗</a>
+              <button id="btn-pick-folder-csv" class="btn-ghost-sm admin-only-inline" hidden>選取本機 CSV 同步</button>
+              <input type="file" id="sheet-csv-input" accept=".csv,text/csv,text/plain,*" hidden />
+            </div>
+          </div>
+
+          <div class="pipe-card active-pipe">
+            <div class="pipe-step">STEP 2 · Google Sheet 完整原始資料</div>
+            <div class="pipe-title" id="pipe-sheet-title">工作表：AndroMoney</div>
+            <p class="pipe-desc">在下方內嵌的 Google Sheet 直接篩選、修正分類、補齊專案或備註，所有異動即時儲存於您的 Google 雲端。</p>
+            <div class="pipe-actions">
+              <a id="btn-open-sheet-ext" href="#" target="_blank" rel="noopener" class="btn-ghost-sm">在新分頁開啟 Sheet ↗</a>
+              <button id="btn-reload-sheet-iframe" class="btn-ghost-sm">重新整理預覽</button>
+              <button id="btn-toggle-sheet-height" class="btn-ghost-sm">放大檢視</button>
+            </div>
+          </div>
+
+          <div class="pipe-card sync-pipe">
+            <div class="pipe-step">STEP 3 · 整理後回傳網頁 App 資料庫</div>
+            <div class="pipe-title">一鍵回傳 Supabase</div>
+            <p class="pipe-desc">整理完 Google Sheet 後點擊下方按鈕，系統將透過您的 Google 帳號安全讀取最新內容並依 Id 覆寫更新網頁資料庫。</p>
+            <div class="pipe-actions">
+              <button id="btn-sync-from-sheet" class="btn-primary-sm admin-only-inline" hidden>🔄 從 Google Sheet 回傳至資料庫</button>
+              <button id="btn-push-csv-to-sheet" class="btn-ghost-sm admin-only-inline" hidden title="將本機新匯出的 CSV 同時覆寫至 Google Sheet 與網頁資料庫">⬆ CSV 同步至 Sheet＋資料庫</button>
+              <input type="file" id="push-both-csv-input" accept=".csv,text/csv,text/plain,*" hidden />
+            </div>
+            <div id="member-readonly-hint" class="pipe-hint" hidden>※ 僅管理者可執行資料庫回傳同步。</div>
+          </div>
+        </div>
+
+        <!-- Live Sync Progress / Status Banner -->
+        <div id="sheet-sync-status" class="csv-progress" hidden></div>
+
+        <!-- Admin Settings Strip (Change linked Google Sheet / Folder) -->
+        <div id="sheet-config-card" class="card" hidden>
+          <div class="card-head">
+            <h4>綁定設定（Google Sheet 與輸出資料夾）</h4>
+            <span class="card-note">管理者可隨時貼上新 Google Sheet 網址或 ID</span>
+          </div>
+          <form id="sheet-config-form" class="sheet-config-form">
+            <label class="ctrl-col">
+              <span>Google Sheet 網址或 ID</span>
+              <input id="cfg-sheet-id" type="text" placeholder="貼上 https://docs.google.com/spreadsheets/d/... 或 ID" required />
+            </label>
+            <label class="ctrl-col">
+              <span>工作表分頁名稱</span>
+              <input id="cfg-sheet-name" type="text" placeholder="預設：AndroMoney" required />
+            </label>
+            <label class="ctrl-col">
+              <span>Drive 輸出資料夾 ID / 網址</span>
+              <input id="cfg-folder-id" type="text" placeholder="Google Drive 資料夾 ID 或網址" />
+            </label>
+            <label class="ctrl-col">
+              <span>資料夾名稱</span>
+              <input id="cfg-folder-label" type="text" placeholder="例如：A4.2.1.2 預算控制" />
+            </label>
+            <div class="ctrl-col-btn">
+              <button type="submit" class="btn-primary-sm">儲存綁定設定</button>
+            </div>
+          </form>
+        </div>
+
+        <!-- Embedded Google Sheet Frame -->
+        <div class="card sheet-embed-card">
+          <div class="card-head">
+            <h4>Google Sheet 完整原始資料（即時嵌入檢視與整理）</h4>
+            <span class="card-note" id="sheet-embed-meta">若瀏覽器未自動載入，請確認已登入 Google 帳號或點擊「在新分頁開啟 Sheet ↗」</span>
+          </div>
+          <div id="sheet-iframe-wrap" class="sheet-iframe-wrap">
+            <iframe id="google-sheet-iframe" title="AndroMoney 完整原始資料 Google Sheet" loading="lazy" allowfullscreen></iframe>
+          </div>
+        </div>
+
+        <!-- Sync History Table -->
+        <div class="card">
+          <div class="card-head">
+            <h4>資料回傳與同步紀錄 (最近 10 筆)</h4>
+            <span class="card-note">追蹤每次 Google Sheet / CSV 回傳至 Supabase 的狀態</span>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>同步時間</th>
+                  <th>執行者</th>
+                  <th>資料來源</th>
+                  <th class="num">讀取筆數</th>
+                  <th class="num">更新筆數</th>
+                  <th>資料基準日</th>
+                </tr>
+              </thead>
+              <tbody id="sync-logs-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= TAB 7: ADMIN CONSOLE ================= -->
       <section id="tab-admin" class="tab-panel">
         <div class="two-col">
           <!-- AndroMoney CSV Sync -->
@@ -565,6 +680,6 @@
     </main>
   </div>
 
-  <script src="app.js?v=2"></script>
+  <script src="app.js?v=3"></script>
 </body>
 </html>

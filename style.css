@@ -722,10 +722,111 @@ mark {
   border-radius: 2px;
 }
 
+/* ==================== GOOGLE SHEET WORKBENCH ==================== */
+.pipeline-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin-bottom: 16px;
+}
+
+.pipe-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-top: 4px solid var(--navy);
+  border-radius: var(--radius);
+  padding: 16px 18px;
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pipe-card.active-pipe { border-top-color: var(--teal); }
+.pipe-card.sync-pipe { border-top-color: var(--cobalt); }
+
+.pipe-step {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+
+.pipe-title {
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--navy);
+}
+
+.pipe-desc {
+  font-size: 12.5px;
+  color: #475569;
+  flex: 1;
+}
+
+.pipe-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.pipe-hint {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.sheet-config-form {
+  display: grid;
+  grid-template-columns: 1.6fr 0.9fr 1.2fr 0.9fr auto;
+  gap: 10px;
+  align-items: end;
+}
+
+.ctrl-col {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.ctrl-col input {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 7px 10px;
+  font-size: 12.5px;
+  color: var(--text);
+  font-family: inherit;
+}
+
+.sheet-embed-card { padding: 16px 18px; }
+
+.sheet-iframe-wrap {
+  width: 100%;
+  height: 620px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+  background: #F8FAFC;
+  transition: height 0.2s ease;
+}
+
+.sheet-iframe-wrap.expanded {
+  height: 82vh;
+}
+
+.sheet-iframe-wrap iframe {
+  width: 100%;
+  height: 100%;
+  border: none;
+}
+
 /* Responsive */
 @media (max-width: 1100px) {
   .kpi-grid, .scqa-grid { grid-template-columns: repeat(2, 1fr); }
-  .two-col { grid-template-columns: 1fr; }
+  .two-col, .pipeline-grid, .sheet-config-form { grid-template-columns: 1fr; }
   .member-form { grid-template-columns: 1fr; }
 }
 @media (max-width: 640px) {

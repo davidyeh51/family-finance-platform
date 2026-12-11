@@ -42,6 +42,14 @@ const state = {
   meta: null,
   filters: null,
   lastSync: null,
+  syncLogs: [],
+  settings: {
+    google_sheet_id: "1vcpGonC8ox4rfFGc-EqBmpCOHGEDwPAJRotWNqDy7gc",
+    google_sheet_name: "AndroMoney",
+    google_drive_folder_id: "1nJUjB_vXZI30omLHTRaG75YnRUi5Ghga",
+    google_drive_folder_label: "A4.2.1.2 預算控制"
+  },
+  sheetIframeLoadedId: "",
   notes: [],
   members: [],
   analytics: null,
@@ -154,6 +162,10 @@ async function bootstrapApp() {
   state.meta = data.meta;
   state.filters = data.filters;
   state.lastSync = data.last_sync;
+  state.syncLogs = data.sync_logs || [];
+  if (data.settings) {
+    state.settings = { ...state.settings, ...data.settings };
+  }
   state.notes = data.notes || [];
   state.members = data.members || [];
 
@@ -179,6 +191,7 @@ async function bootstrapApp() {
 
   populateFilterSelects();
   renderNotes();
+  renderSheetWorkbench();
   if (state.member.role === "admin") renderAdminPanel();
 
   // Default period: 2026 今年
@@ -719,10 +732,13 @@ function switchTab(tabName) {
   state.activeTab = tabName;
   document.querySelectorAll(".nav-tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === tabName));
   document.querySelectorAll(".tab-panel").forEach((p) => p.classList.toggle("active", p.id === `tab-${tabName}`));
-  $("filter-strip").hidden = (tabName === "search" || tabName === "admin");
+  $("filter-strip").hidden = (tabName === "search" || tabName === "admin" || tabName === "sheet");
 
   if (tabName === "search" && state.search.lastRows.length === 0) {
     runSearch(0);
+  }
+  if (tabName === "sheet") {
+    ensureSheetIframeLoaded();
   }
 }
 
@@ -869,6 +885,282 @@ window.deleteNote = async function deleteNote(id) {
   renderNotes();
 };
 
+// ==================== GOOGLE SHEET WORKBENCH & TWO-WAY SYNC ====================
+function extractGoogleId(input) {
+  const s = String(input || "").trim();
+  if (!s) return "";
+  const mSheet = s.match(/\/spreadsheets\/d\/([a-zA-Z0-9_-]+)/);
+  if (mSheet) return mSheet[1];
+  const mFolder = s.match(/\/folders\/([a-zA-Z0-9_-]+)/);
+  if (mFolder) return mFolder[1];
+  const mFile = s.match(/\/file\/d\/([a-zA-Z0-9_-]+)/);
+  if (mFile) return mFile[1];
+  return s;
+}
+
+function renderSheetWorkbench() {
+  const cfg = state.settings;
+  const isAdmin = state.member?.role === "admin";
+  const sheetId = cfg.google_sheet_id || "";
+  const sheetName = cfg.google_sheet_name || "AndroMoney";
+  const folderId = cfg.google_drive_folder_id || "";
+  const folderLabel = cfg.google_drive_folder_label || "AndroMoney 輸出資料夾";
+
+  $("pipe-folder-title").textContent = folderLabel;
+  const folderBtn = $("btn-open-drive-folder");
+  folderBtn.href = folderId ? `https://drive.google.com/drive/folders/${folderId}` : "https://drive.google.com/";
+
+  $("pipe-sheet-title").textContent = `工作表：${sheetName}`;
+  const sheetBtn = $("btn-open-sheet-ext");
+  sheetBtn.href = sheetId ? `https://docs.google.com/spreadsheets/d/${sheetId}/edit` : "https://docs.google.com/spreadsheets/";
+
+  document.querySelectorAll(".admin-only-inline").forEach((el) => { el.hidden = !isAdmin; });
+  $("member-readonly-hint").hidden = isAdmin;
+  $("sheet-config-card").hidden = !isAdmin;
+
+  if (isAdmin) {
+    $("cfg-sheet-id").value = sheetId;
+    $("cfg-sheet-name").value = sheetName;
+    $("cfg-folder-id").value = folderId;
+    $("cfg-folder-label").value = folderLabel;
+  }
+
+  $("sync-logs-body").innerHTML = (state.syncLogs || []).map((log) => `
+    <tr>
+      <td style="white-space:nowrap">${new Date(log.created_at).toLocaleString("zh-TW")}</td>
+      <td>${esc(log.synced_by)}</td>
+      <td><strong>${esc(log.source_name)}</strong></td>
+      <td class="num">${fmtNum(log.total_rows)}</td>
+      <td class="num">${fmtNum(log.upserted_rows)}</td>
+      <td>${esc(log.data_as_of || "—")}</td>
+    </tr>
+  `).join("") || `<tr><td colspan="6" style="text-align:center;color:#94A3B8">尚無同步紀錄</td></tr>`;
+
+  if (state.activeTab === "sheet") {
+    ensureSheetIframeLoaded();
+  }
+}
+
+function ensureSheetIframeLoaded(force = false) {
+  const sheetId = state.settings.google_sheet_id;
+  if (!sheetId) return;
+  if (!force && state.sheetIframeLoadedId === sheetId) return;
+  state.sheetIframeLoadedId = sheetId;
+  $("google-sheet-iframe").src = `https://docs.google.com/spreadsheets/d/${sheetId}/edit?rm=minimal`;
+}
+
+function setSheetStatus(msg, isError = false) {
+  const el = $("sheet-sync-status");
+  el.hidden = !msg;
+  el.textContent = msg || "";
+  el.style.background = isError ? "#FEF2F2" : "#EFF6FF";
+  el.style.color = isError ? "#B91C1C" : "#1E40AF";
+}
+
+function requestGoogleAccessToken(scope) {
+  return new Promise((resolve, reject) => {
+    if (!window.google?.accounts?.oauth2) {
+      return reject(new Error("Google OAuth 元件尚未載入，請重新整理網頁後再試。"));
+    }
+    const client = google.accounts.oauth2.initTokenClient({
+      client_id: GOOGLE_CLIENT_ID,
+      scope,
+      hint: state.member?.email || undefined,
+      callback: (resp) => {
+        if (resp?.error) return reject(new Error(resp.error_description || resp.error));
+        if (!resp?.access_token) return reject(new Error("未取得 Google Access Token"));
+        resolve(resp.access_token);
+      },
+      error_callback: (err) => reject(new Error(err?.message || "Google 授權視窗已取消或被封鎖"))
+    });
+    client.requestAccessToken({ prompt: "" });
+  });
+}
+
+function parseFlexDate(rawVal) {
+  if (rawVal === null || rawVal === undefined || rawVal === "") return "";
+  // Handle Google Sheets serial date number (e.g. 46366)
+  if (typeof rawVal === "number" && rawVal > 20000 && rawVal < 80000) {
+    const ms = Math.round((rawVal - 25569) * 86400 * 1000);
+    return new Date(ms).toISOString().slice(0, 10);
+  }
+  const s = String(rawVal).trim();
+  if (s === "10100101") return "";
+  if (/^\d{8}$/.test(s)) return `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}`;
+  const m = s.match(/^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})/);
+  if (m) return `${m[1]}-${m[2].padStart(2, "0")}-${m[3].padStart(2, "0")}`;
+  return "";
+}
+
+function normalizeAndroMatrix(allRows) {
+  const metaDate = (allRows[0] && allRows[0][2]) ? String(allRows[0][2]).trim() : new Date().toISOString().slice(0, 10);
+  const headerIdx = allRows.findIndex((r) => String(r[0] || "").trim().toLowerCase() === "id");
+  const dataRows = allRows.slice(headerIdx >= 0 ? headerIdx + 1 : 2).filter((r) => r.length >= 8 && /^\d+$/.test(String(r[0] || "").trim()));
+
+  const map = new Map();
+  for (const r of dataRows) {
+    const andro_id = String(r[0]).trim();
+    const currency = String(r[1] || "TWD").trim() || "TWD";
+    const amount = parseFloat(String(r[2] ?? "0").replace(/,/g, "")) || 0;
+    const amount_twd = Math.round(amount * (FX_RATES[currency] || 1) * 100) / 100;
+    const category = String(r[3] ?? "").trim();
+    const subcategory = String(r[4] ?? "").trim();
+    const tx_date = parseFlexDate(r[5]);
+    const pay_account = String(r[6] ?? "").trim();
+    const recv_account = String(r[7] ?? "").trim();
+    const note = String(r[8] ?? "").trim();
+    const periodic = String(r[9] ?? "").trim();
+    const project = String(r[10] ?? "").trim();
+    const merchant = String(r[11] ?? "").trim();
+    const uid = String(r[12] ?? "").trim();
+    const tx_time = String(r[13] ?? "").trim();
+
+    let tx_type = "OTHER";
+    if (category === "SYSTEM") tx_type = "SYSTEM";
+    else if (pay_account && recv_account) tx_type = "TRANSFER";
+    else if (pay_account && !recv_account) tx_type = "EXPENSE";
+    else if (!pay_account && recv_account) tx_type = "INCOME";
+
+    map.set(andro_id, {
+      andro_id, uid, tx_type, currency, amount, amount_twd,
+      category, subcategory, tx_date, tx_time, pay_account, recv_account,
+      note, periodic, project, merchant
+    });
+  }
+  return { items: Array.from(map.values()), metaDate };
+}
+
+async function upsertTransactionsBatched(items, sourceName, metaDate, onProgress) {
+  const BATCH = 500;
+  let done = 0;
+  for (let i = 0; i < items.length; i += BATCH) {
+    const chunk = items.slice(i, i + BATCH);
+    const isLast = i + BATCH >= items.length;
+    if (onProgress) onProgress(Math.min(i + BATCH, items.length), items.length);
+    const { error } = await sb.rpc("fin_admin_upsert_transactions", {
+      p_rows: chunk,
+      p_log_sync: isLast,
+      p_source_name: sourceName,
+      p_total_rows: items.length,
+      p_data_as_of: metaDate
+    });
+    if (error) throw error;
+    done += chunk.length;
+  }
+  return done;
+}
+
+async function syncFromGoogleSheet() {
+  const sheetId = state.settings.google_sheet_id;
+  const sheetName = state.settings.google_sheet_name || "AndroMoney";
+  if (!sheetId) return setSheetStatus("請先於下方設定 Google Sheet 網址或 ID。", true);
+
+  setSheetStatus("步驟 1/3：正在請求 Google 帳號唯讀授權以讀取您的私人 Google Sheet…");
+  try {
+    const token = await requestGoogleAccessToken("https://www.googleapis.com/auth/spreadsheets.readonly");
+    setSheetStatus(`步驟 2/3：正在從 Google Sheet（${sheetName}）讀取完整原始資料…`);
+
+    const range = encodeURIComponent(`${sheetName}!A:P`);
+    const url = `https://sheets.googleapis.com/v4/spreadsheets/${sheetId}/values/${range}?valueRenderOption=UNFORMATTED_VALUE`;
+    const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+    if (!res.ok) {
+      const errBody = await res.json().catch(() => ({}));
+      const msg = errBody?.error?.message || `HTTP ${res.status}`;
+      throw new Error(`Google Sheets API 讀取失敗：${msg}。若尚未開啟 Sheets API，您也可於 Google Sheet 點「檔案 → 下載 → CSV」後點擊左側「選取本機 CSV 同步」立即回傳。`);
+    }
+
+    const payload = await res.json();
+    const values = payload.values || [];
+    const { items, metaDate } = normalizeAndroMatrix(values);
+    if (!items.length) {
+      throw new Error(`在工作表「${sheetName}」中找不到有效的 AndroMoney 交易列（請確認 A 欄為 Id）。`);
+    }
+
+    const done = await upsertTransactionsBatched(
+      items,
+      `Google Sheet (${sheetName})`,
+      metaDate,
+      (curr, total) => setSheetStatus(`步驟 3/3：正在將整理後的資料回傳至 Supabase 資料庫（${fmtNum(curr)} / ${fmtNum(total)} 筆）…`)
+    );
+
+    setSheetStatus(`✅ 已成功從 Google Sheet 回傳 ${fmtNum(done)} 筆最新整理資料至網頁資料庫！正在刷新全站報表…`);
+    await bootstrapApp();
+  } catch (err) {
+    setSheetStatus("❌ " + (err.message || err), true);
+  }
+}
+
+async function pushCsvToSheetAndDb(file) {
+  if (!file) return;
+  const sheetId = state.settings.google_sheet_id;
+  const sheetName = state.settings.google_sheet_name || "AndroMoney";
+  setSheetStatus(`正在讀取本機檔案 ${file.name}…`);
+
+  try {
+    const buf = await file.arrayBuffer();
+    let text = new TextDecoder("utf-8").decode(buf);
+    if (text.includes("\uFFFD") || (!text.includes("幣別") && !text.includes("Currency"))) {
+      try { text = new TextDecoder("big5").decode(buf); } catch (_) {}
+    }
+
+    const matrix = parseCSVText(text).filter((r) => r.some((c) => String(c || "").trim() !== ""));
+    const { items, metaDate } = normalizeAndroMatrix(matrix);
+    if (!items.length) throw new Error("無法解析有效的 AndroMoney 交易列，請確認 CSV 格式。");
+
+    // Step 1: Try pushing raw matrix to Google Sheet
+    let sheetUpdated = false;
+    if (sheetId) {
+      try {
+        setSheetStatus("步驟 1/2：正在請求 Google Sheets 寫入授權，將最新原始資料寫入 Google Sheet…");
+        const token = await requestGoogleAccessToken("https://www.googleapis.com/auth/spreadsheets");
+        const range = encodeURIComponent(`${sheetName}!A1`);
+        const clearUrl = `https://sheets.googleapis.com/v4/spreadsheets/${sheetId}/values/${encodeURIComponent(sheetName)}:clear`;
+        await fetch(clearUrl, { method: "POST", headers: { Authorization: `Bearer ${token}` } });
+
+        // Write in chunks of 4000 rows to avoid payload limits
+        const CHUNK = 4000;
+        for (let i = 0; i < matrix.length; i += CHUNK) {
+          const part = matrix.slice(i, i + CHUNK);
+          const startRow = i + 1;
+          setSheetStatus(`步驟 1/2：寫入 Google Sheet 中（${Math.min(i + CHUNK, matrix.length)} / ${matrix.length} 列）…`);
+          const putUrl = `https://sheets.googleapis.com/v4/spreadsheets/${sheetId}/values/${encodeURIComponent(`${sheetName}!A${startRow}`)}?valueInputOption=USER_ENTERED`;
+          const putRes = await fetch(putUrl, {
+            method: "PUT",
+            headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+            body: JSON.stringify({ values: part })
+          });
+          if (!putRes.ok) {
+            const eb = await putRes.json().catch(() => ({}));
+            throw new Error(eb?.error?.message || `HTTP ${putRes.status}`);
+          }
+        }
+        sheetUpdated = true;
+      } catch (sheetErr) {
+        console.warn("Google Sheet write skipped:", sheetErr);
+        setSheetStatus(`⚠️ Google Sheet 寫入略過（${sheetErr.message}），將繼續同步至 Supabase 網頁資料庫…`);
+      }
+    }
+
+    // Step 2: Upsert into Supabase
+    const done = await upsertTransactionsBatched(
+      items,
+      sheetUpdated ? `${file.name} (同步至 Sheet+DB)` : file.name,
+      metaDate,
+      (curr, total) => setSheetStatus(`步驟 2/2：寫入 Supabase 資料庫（${fmtNum(curr)} / ${fmtNum(total)} 筆）…`)
+    );
+
+    setSheetStatus(
+      sheetUpdated
+        ? `✅ 雙向同步完成！已將 ${fmtNum(done)} 筆最新資料同時更新至 Google Sheet 與網頁資料庫。`
+        : `✅ 已完成網頁資料庫同步（${fmtNum(done)} 筆）！`
+    );
+    ensureSheetIframeLoaded(true);
+    await bootstrapApp();
+  } catch (err) {
+    setSheetStatus("❌ 同步失敗：" + (err.message || err), true);
+  }
+}
+
 // ==================== ADMIN CONSOLE ====================
 function renderAdminPanel() {
   if (state.lastSync) {
@@ -943,67 +1235,19 @@ async function handleCsvUpload(file) {
     }
 
     const all = parseCSVText(text);
-    const metaDate = (all[0] && all[0][2]) ? all[0][2] : new Date().toISOString().slice(0, 10);
-    const headerIdx = all.findIndex((r) => r[0] === "Id" || r[0] === "ID");
-    const dataRows = all.slice(headerIdx >= 0 ? headerIdx + 1 : 2).filter((r) => r.length >= 12 && /^\d+$/.test((r[0] || "").trim()));
+    const { items, metaDate } = normalizeAndroMatrix(all);
 
-    if (!dataRows.length) {
+    if (!items.length) {
       prog.textContent = "無法解析有效的 AndroMoney 交易列，請確認檔案格式。";
       return;
     }
 
-    const map = new Map();
-    for (const r of dataRows) {
-      const andro_id = r[0].trim();
-      const currency = (r[1] || "TWD").trim() || "TWD";
-      const amount = parseFloat(r[2]) || 0;
-      const amount_twd = Math.round(amount * (FX_RATES[currency] || 1) * 100) / 100;
-      const category = (r[3] || "").trim();
-      const subcategory = (r[4] || "").trim();
-      const rawDate = (r[5] || "").trim();
-      let tx_date = "";
-      if (/^\d{8}$/.test(rawDate) && rawDate !== "10100101") {
-        tx_date = `${rawDate.slice(0, 4)}-${rawDate.slice(4, 6)}-${rawDate.slice(6, 8)}`;
-      }
-      const pay_account = (r[6] || "").trim();
-      const recv_account = (r[7] || "").trim();
-      const note = (r[8] || "").trim();
-      const periodic = (r[9] || "").trim();
-      const project = (r[10] || "").trim();
-      const merchant = (r[11] || "").trim();
-      const uid = (r[12] || "").trim();
-      const tx_time = (r[13] || "").trim();
-
-      let tx_type = "OTHER";
-      if (category === "SYSTEM") tx_type = "SYSTEM";
-      else if (pay_account && recv_account) tx_type = "TRANSFER";
-      else if (pay_account && !recv_account) tx_type = "EXPENSE";
-      else if (!pay_account && recv_account) tx_type = "INCOME";
-
-      map.set(andro_id, {
-        andro_id, uid, tx_type, currency, amount, amount_twd,
-        category, subcategory, tx_date, tx_time, pay_account, recv_account,
-        note, periodic, project, merchant
-      });
-    }
-
-    const items = Array.from(map.values());
-    const BATCH = 500;
-    let done = 0;
-    for (let i = 0; i < items.length; i += BATCH) {
-      const chunk = items.slice(i, i + BATCH);
-      const isLast = i + BATCH >= items.length;
-      prog.textContent = `同步至 Supabase 中：${Math.min(i + BATCH, items.length)} / ${items.length} 筆…`;
-      const { error } = await sb.rpc("fin_admin_upsert_transactions", {
-        p_rows: chunk,
-        p_log_sync: isLast,
-        p_source_name: file.name,
-        p_total_rows: items.length,
-        p_data_as_of: metaDate
-      });
-      if (error) throw error;
-      done += chunk.length;
-    }
+    const done = await upsertTransactionsBatched(
+      items,
+      file.name,
+      metaDate,
+      (curr, total) => { prog.textContent = `同步至 Supabase 中：${fmtNum(curr)} / ${fmtNum(total)} 筆…`; }
+    );
 
     prog.textContent = `✅ 同步完成！共更新 ${fmtNum(done)} 筆 AndroMoney 資料，正在重新整理儀表板…`;
     await bootstrapApp();
@@ -1118,6 +1362,66 @@ function bindEvents() {
     e.preventDefault();
     dz.classList.remove("dragover");
     handleCsvUpload(e.dataTransfer.files[0]);
+  });
+
+  // Google Sheet Workbench Controls
+  $("btn-reload-sheet-iframe").addEventListener("click", () => ensureSheetIframeLoaded(true));
+  $("btn-toggle-sheet-height").addEventListener("click", (e) => {
+    const wrap = $("sheet-iframe-wrap");
+    const expanded = wrap.classList.toggle("expanded");
+    e.currentTarget.textContent = expanded ? "還原高度" : "放大檢視";
+  });
+  $("btn-sync-from-sheet").addEventListener("click", syncFromGoogleSheet);
+  $("btn-pick-folder-csv").addEventListener("click", () => $("sheet-csv-input").click());
+  $("sheet-csv-input").addEventListener("change", async (e) => {
+    const f = e.target.files[0];
+    e.target.value = "";
+    if (!f) return;
+    setSheetStatus(`正在讀取 ${f.name} 並回傳至 Supabase 資料庫…`);
+    try {
+      const buf = await f.arrayBuffer();
+      let text = new TextDecoder("utf-8").decode(buf);
+      if (text.includes("\uFFFD") || (!text.includes("幣別") && !text.includes("Currency"))) {
+        try { text = new TextDecoder("big5").decode(buf); } catch (_) {}
+      }
+      const { items, metaDate } = normalizeAndroMatrix(parseCSVText(text));
+      if (!items.length) throw new Error("無法解析有效的 AndroMoney 交易列。");
+      const done = await upsertTransactionsBatched(
+        items,
+        f.name,
+        metaDate,
+        (curr, total) => setSheetStatus(`回傳至 Supabase 中：${fmtNum(curr)} / ${fmtNum(total)} 筆…`)
+      );
+      setSheetStatus(`✅ 已成功回傳 ${fmtNum(done)} 筆資料至網頁資料庫！`);
+      await bootstrapApp();
+    } catch (err) {
+      setSheetStatus("❌ 匯入失敗：" + (err.message || err), true);
+    }
+  });
+  $("btn-push-csv-to-sheet").addEventListener("click", () => $("push-both-csv-input").click());
+  $("push-both-csv-input").addEventListener("change", (e) => {
+    const f = e.target.files[0];
+    e.target.value = "";
+    if (f) pushCsvToSheetAndDb(f);
+  });
+  $("sheet-config-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const sheetId = extractGoogleId($("cfg-sheet-id").value);
+    const sheetName = $("cfg-sheet-name").value.trim() || "AndroMoney";
+    const folderId = extractGoogleId($("cfg-folder-id").value);
+    const folderLabel = $("cfg-folder-label").value.trim() || "AndroMoney 輸出資料夾";
+    if (!sheetId) return alert("請輸入有效的 Google Sheet 網址或 ID。");
+    const { data, error } = await sb.rpc("fin_admin_update_settings", {
+      p_sheet_id: sheetId,
+      p_sheet_name: sheetName,
+      p_folder_id: folderId,
+      p_folder_label: folderLabel
+    });
+    if (error) return alert("儲存設定失敗：" + error.message);
+    state.settings = { ...state.settings, ...data };
+    state.sheetIframeLoadedId = "";
+    renderSheetWorkbench();
+    setSheetStatus("✅ 已更新 Google Sheet 與資料夾綁定設定。");
   });
 
   // Fallback Google OAuth button (if GIS script blocked)
