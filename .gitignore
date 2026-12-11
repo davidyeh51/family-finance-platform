@@ -1,4 +1,6 @@
 *.csv
 .env
+.sync.env
+local-sync/
 .DS_Store
 Thumbs.db
