@@ -1,4 +1,4 @@
-# 大衛家庭理財管理平台 (Family Finance Platform)
+# 呼宅財富管理平台 (Family Finance Platform)
 
 專為個人與家庭團隊設計的「麥肯錫架構」理財決策平台，整合 **AndroMoney** 帳本資料與 **Supabase** 雲端後端，並透過 **GitHub Pages** 靜態託管。
 

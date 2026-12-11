@@ -3,11 +3,12 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>大衛家庭理財管理平台｜McKinsey 財務決策與消費洞察</title>
+  <title>呼宅財富管理平台｜McKinsey 財務決策與消費洞察</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%23051C2C'/%3E%3Cstop offset='100%25' stop-color='%230066CC'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='14' fill='url(%23g)'/%3E%3Ccircle cx='32' cy='32' r='22' fill='none' stroke='%23F59E0B' stroke-width='2.5' opacity='0.85'/%3E%3Cpath d='M32 15v34M39 24c0-3.3-3.1-5.5-7-5.5s-7 2.2-7 5.5c0 3.5 3.3 4.8 7 5.8s7 2.4 7 6.2c0 3.5-3.1 6-7 6s-7-2.4-7-6' fill='none' stroke='%23FFFFFF' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=3" />
+  <link rel="stylesheet" href="style.css?v=4" />
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
   <script src="https://accounts.google.com/gsi/client" async defer></script>
@@ -16,8 +17,21 @@
   <!-- ==================== LOGIN GATE ==================== -->
   <div id="login-gate" class="login-gate">
     <div class="login-card">
+      <div class="login-logo-wrap">
+        <svg class="login-logo-svg" viewBox="0 0 64 64" aria-hidden="true">
+          <defs>
+            <linearGradient id="hzLogoGrad" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#051C2C" />
+              <stop offset="100%" stop-color="#0066CC" />
+            </linearGradient>
+          </defs>
+          <rect width="64" height="64" rx="16" fill="url(#hzLogoGrad)" />
+          <circle cx="32" cy="32" r="22" fill="none" stroke="#F59E0B" stroke-width="2.5" opacity="0.9" />
+          <path d="M32 15v34M39 24c0-3.3-3.1-5.5-7-5.5s-7 2.2-7 5.5c0 3.5 3.3 4.8 7 5.8s7 2.4 7 6.2c0 3.5-3.1 6-7 6s-7-2.4-7-6" fill="none" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </div>
       <div class="login-badge">MCKINSEY FRAMEWORK × ANDROMONEY × SUPABASE</div>
-      <h1 class="login-title">大衛家庭理財管理平台</h1>
+      <h1 class="login-title">呼宅財富管理平台</h1>
       <p class="login-subtitle">
         個人與家庭團隊專屬財務決策系統。依據麥肯錫金字塔原理與 MECE 架構，整合每日、每週、每月、每年花費、類別帕雷托分析、帳戶結構與全帳本關鍵字檢索。
       </p>
@@ -45,9 +59,21 @@
     <!-- Top Header -->
     <header class="topbar">
       <div class="topbar-left">
-        <div class="brand-mark">M</div>
+        <div class="brand-mark" aria-label="呼宅財富管理平台 Logo">
+          <svg viewBox="0 0 64 64" width="36" height="36" aria-hidden="true">
+            <defs>
+              <linearGradient id="hzTopGrad" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stop-color="#0077E6" />
+                <stop offset="100%" stop-color="#0B2D47" />
+              </linearGradient>
+            </defs>
+            <rect width="64" height="64" rx="14" fill="url(#hzTopGrad)" />
+            <circle cx="32" cy="32" r="22" fill="none" stroke="#F59E0B" stroke-width="2.5" opacity="0.92" />
+            <path d="M32 15v34M39 24c0-3.3-3.1-5.5-7-5.5s-7 2.2-7 5.5c0 3.5 3.3 4.8 7 5.8s7 2.4 7 6.2c0 3.5-3.1 6-7 6s-7-2.4-7-6" fill="none" stroke="#FFFFFF" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </div>
         <div>
-          <div class="brand-title">大衛家庭理財管理平台</div>
+          <div class="brand-title">呼宅財富管理平台</div>
           <div class="brand-sub" id="data-freshness">AndroMoney 雲端資料庫 · 載入中…</div>
         </div>
       </div>
@@ -680,6 +706,6 @@
     </main>
   </div>
 
-  <script src="app.js?v=3"></script>
+  <script src="app.js?v=4"></script>
 </body>
 </html>

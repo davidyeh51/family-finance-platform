@@ -1,5 +1,5 @@
 /* =====================================================================
-   大衛家庭理財管理平台 · McKinsey Executive Design System
+   呼宅財富管理平台 · McKinsey Executive Design System
    Deep Navy (#051C2C) · Cobalt (#0066CC) · Crisp Slate · Zero-Noise UI
    ===================================================================== */
 
@@ -50,6 +50,18 @@ body {
   padding: 36px 32px;
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
   text-align: center;
+}
+
+.login-logo-wrap {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 14px;
+}
+
+.login-logo-svg {
+  width: 58px;
+  height: 58px;
+  filter: drop-shadow(0 6px 14px rgba(5, 28, 44, 0.22));
 }
 
 .login-badge {
@@ -162,14 +174,12 @@ body {
 .brand-mark {
   width: 36px;
   height: 36px;
-  border-radius: 8px;
-  background: linear-gradient(135deg, #0088FF, #004C99);
+  border-radius: 9px;
   display: grid;
   place-items: center;
-  font-weight: 800;
-  font-size: 18px;
-  color: #fff;
   flex-shrink: 0;
+  overflow: hidden;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
 }
 
 .brand-title { font-size: 16px; font-weight: 700; letter-spacing: 0.01em; }
